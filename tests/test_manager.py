@@ -279,3 +279,19 @@ class TestReset:
             assert GeventProtocolProxyManager.managers['other'] is other and not OtherManager.stop.called
         finally:
             GeventProtocolProxyManager.managers.clear()
+
+
+    def test_reset_does_not_report_its_own_stops_as_lost_peers(self):
+        """Listeners re-run their setup when a peer is lost; a deliberate stop must not trigger that, or the proxy is
+        relaunched through the stopped, forgotten manager and leaks."""
+        GeventProtocolProxyManager.managers.clear()
+        manager = GeventProtocolProxyManager.get_manager(DummyProxy)
+        manager.inbound_params = SocketParams('127.0.0.1', 22801)
+        lost = []
+        manager.on_peer_lost(lambda peer, reason: lost.append(reason))
+        with mock.patch('protocol_proxy.manager.gevent.Popen', FakeProcess), mock.patch('atexit.register'):
+            peer = manager.get_proxy(('dummy', 'x'))
+            GeventProtocolProxyManager.reset(timeout=1)
+            gevent.sleep(0.05)                                       # let the process watcher see the exit
+        assert peer.process.poll() is not None
+        assert lost == [] and not manager.peers
