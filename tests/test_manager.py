@@ -246,3 +246,36 @@ def test_cipher_travels_to_encrypted_proxies_only():
     plain.inbound_params = SocketParams('127.0.0.1', 22801)
     command, *_ = plain._setup_proxy_process_command(('dummy', 'e'))
     assert '--cipher' not in command                                               # nothing to encrypt with
+
+
+class TestReset:
+    def test_reset_stops_cached_managers_and_their_proxies_and_forgets_them(self):
+        GeventProtocolProxyManager.managers.clear()
+        manager = GeventProtocolProxyManager.get_manager(DummyProxy)
+        manager.inbound_params = SocketParams('127.0.0.1', 22801)
+        with mock.patch('protocol_proxy.manager.gevent.Popen', FakeProcess), mock.patch('atexit.register'):
+            peer = manager.get_proxy(('dummy', 'x'))
+            assert peer.process.poll() is None
+            GeventProtocolProxyManager.reset(timeout=1)
+        assert peer.process.poll() is not None
+        assert not GeventProtocolProxyManager.managers
+        assert GeventProtocolProxyManager.get_manager(DummyProxy) is not manager
+
+    def test_a_manager_that_fails_to_stop_is_still_forgotten(self):
+        GeventProtocolProxyManager.managers.clear()
+        manager = GeventProtocolProxyManager.get_manager(DummyProxy)
+        with mock.patch.object(manager, 'stop', side_effect=RuntimeError('boom')):
+            GeventProtocolProxyManager.reset()
+        assert not GeventProtocolProxyManager.managers
+
+    def test_reset_leaves_other_kinds_of_manager_alone(self):
+        GeventProtocolProxyManager.managers.clear()
+        class OtherManager:
+            stop = mock.Mock()
+        other = OtherManager()
+        GeventProtocolProxyManager.managers['other'] = other
+        try:
+            GeventProtocolProxyManager.reset()
+            assert GeventProtocolProxyManager.managers['other'] is other and not OtherManager.stop.called
+        finally:
+            GeventProtocolProxyManager.managers.clear()

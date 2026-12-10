@@ -154,6 +154,21 @@ class GeventProtocolProxyManager(ProtocolProxyManager, GeventIPCConnector, ABC):
     def handle_log(self, headers: ProtocolHeaders, raw_message: bytes):
         return super().handle_log(headers, raw_message)
 
+    @classmethod
+    def reset(cls, timeout: float = 5.0):
+        """Stop every gevent manager this process has created, with the proxies it launched, and forget them, so the
+        next ``get_manager()`` starts fresh. Managers are a process-wide cache keyed by proxy name; tests call this
+        between cases so one test's proxies cannot answer the next one's. A manager that fails to stop is still
+        forgotten, and the failure is logged."""
+        for name, manager in list(cls.managers.items()):
+            if not isinstance(manager, GeventProtocolProxyManager):
+                continue
+            try:
+                manager.stop(timeout=timeout)
+            except Exception as e:
+                _log.warning(f'Failed to stop the proxy manager for {name}: {e}')
+            cls.managers.pop(name, None)
+
     def stop(self, terminate_proxies: bool = True, timeout: float = 5.0):
         """Stop the manager and, by default, the proxies it launched: SIGTERM each process, SIGKILL after ``timeout``
         (the same clean-up the manager host's exit performs), so a stopped manager leaves no orphans. A caller that
