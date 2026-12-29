@@ -140,11 +140,14 @@ Payloads are UTF-8 JSON before compression or encryption. An empty payload is al
 ## 4. Compression (2026-10-22)
 
 A sender may zlib-compress a payload (zlib framing, default level) and set bit 1; `data_length` counts the
-compressed bytes. Compressed bytes differ between zlib implementations (zlib-ng and classic zlib produce different
-streams for the same input), so a receiver must never compare them and the compressed test vectors are checked by
-decompressing them, not byte for byte. It does so only toward a peer that advertised `compress` (§7) and only for payloads above its own
+compressed bytes. It does so only toward a peer that advertised `compress` (§7) and only for payloads above its own
 threshold (Python: 4096 bytes). Receivers always accept both forms. Order with encryption: compress, then encrypt;
 decrypt, then decompress.
+
+Compressed bytes differ between zlib implementations (zlib-ng and classic zlib produce different streams for the same
+input), so a receiver must never compare them. The compressed test vectors are for decoding only: their `header_hex`
+and `frame_hex` (and so `data_length` and, when encrypted, the ciphertext) are what the generating machine's zlib
+produced, and an implementation checks them by decrypting and decompressing to `payload_utf8`, not by reproducing them.
 
 ## 5. Encryption (2026-10-22)
 

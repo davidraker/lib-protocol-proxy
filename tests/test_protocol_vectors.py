@@ -15,14 +15,19 @@ import make_vectors
 VECTORS = Path(__file__).with_name('test_vectors.json')
 
 
-def test_vector_file_is_current():
-    assert json.loads(VECTORS.read_text()) == make_vectors.vectors(), 'run python tests/make_vectors.py'
+# zlib output is not portable (zlib-ng and classic zlib differ), so for compressed frames the bytes that depend on
+# it are left out of the exact comparison; test_fresh_compressed_frames_decode checks this machine's bytes instead.
+ZLIB_DEPENDENT = ('header_hex', 'frame_hex')
 
 
-@pytest.mark.parametrize('name', list(json.loads(VECTORS.read_text())['frames']))
-def test_every_frame_decodes_from_its_hex_alone(name):
-    data = json.loads(VECTORS.read_text())
-    vector, ids = data['frames'][name], data['identities']
+def _portable(vectors: dict) -> dict:
+    frames = {name: {k: v for k, v in frame.items() if not (frame['compressed'] and k in ZLIB_DEPENDENT)}
+              for name, frame in vectors['frames'].items()}
+    return {**vectors, 'frames': frames}
+
+
+def _decode(vector: dict, ids: dict):
+    """Check one frame against its own fields using only the hex and the identities, as another implementation would."""
     wire = bytes.fromhex(vector['frame_hex'])
     version = int.from_bytes(wire[:2], 'big')
     cls = {1: HeadersV1, 2: HeadersV2}[version]
@@ -45,6 +50,25 @@ def test_every_frame_decodes_from_its_hex_alone(name):
     if headers.compressed:
         payload = zlib.decompress(payload)
     assert payload.decode('utf8') == vector['payload_utf8']
+
+
+def test_vector_file_is_current():
+    assert _portable(json.loads(VECTORS.read_text())) == _portable(make_vectors.vectors()), \
+        'run python tests/make_vectors.py'
+
+
+@pytest.mark.parametrize('name', list(json.loads(VECTORS.read_text())['frames']))
+def test_every_frame_decodes_from_its_hex_alone(name):
+    data = json.loads(VECTORS.read_text())
+    _decode(data['frames'][name], data['identities'])
+
+
+@pytest.mark.parametrize('name', [n for n, f in json.loads(VECTORS.read_text())['frames'].items() if f['compressed']])
+def test_fresh_compressed_frames_decode(name):
+    """The frames this machine's zlib produces decode to the stored payload, whatever their exact bytes."""
+    stored, fresh = json.loads(VECTORS.read_text()), make_vectors.vectors()
+    assert fresh['frames'][name]['payload_utf8'] == stored['frames'][name]['payload_utf8']
+    _decode(fresh['frames'][name], stored['identities'])
 
 
 def test_log_channel_vectors():
